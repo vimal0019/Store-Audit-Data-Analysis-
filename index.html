@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Retail Visibility Audit</title>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--ink:#14172b;--mut:#666c85;--line:#dfe2ee;--pri:#3b4cff;--ok:#12805c;--no:#c0392b}
+@media(prefers-color-scheme:dark){:root{--bg:#10121c;--card:#191c2b;--ink:#eceef8;--mut:#9aa0ba;--line:#2a2e44;--pri:#7b88ff;--ok:#3ed19b;--no:#ff7a6b}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--ink);padding-bottom:70px}
+header{padding:14px 16px;font-weight:700;font-size:18px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line)}
+nav button{flex:1;padding:14px 4px;border:0;background:none;color:var(--mut);font:inherit;font-weight:600}
+nav button.on{color:var(--pri);box-shadow:inset 0 3px var(--pri)}
+main{max-width:720px;margin:auto;padding:0 12px}section{display:none}section.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+h3{margin:4px 0 10px;font-size:15px}label.f{display:block;margin:10px 0 4px;font-size:14px;color:var(--mut)}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+.yn{display:flex;gap:8px}.yn button{flex:1;padding:11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+.yn button.y{background:var(--ok);color:#fff;border-color:var(--ok)}.yn button.n{background:var(--no);color:#fff;border-color:var(--no)}
+.qty{display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)}
+.qty div{display:flex;align-items:center;gap:10px}.qty button{width:40px;height:40px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:20px}
+.qty b{min-width:24px;text-align:center}
+.btn{width:100%;padding:14px;border:0;border-radius:10px;background:var(--pri);color:#fff;font:inherit;font-weight:700;margin-top:6px}
+.btn.alt{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.row{display:flex;gap:8px}.row>*{flex:1}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:var(--card)}
+.sc{overflow-x:auto}.bar{height:6px;background:var(--line);border-radius:3px;margin-top:3px}.bar i{display:block;height:100%;background:var(--pri);border-radius:3px}
+.mut{color:var(--mut);font-size:13px}.tag{font-size:12px;padding:2px 8px;border-radius:9px;background:var(--line)}.tag.s{background:var(--ok);color:#fff}
+@media print{nav,header,.noprint{display:none}body{background:#fff;color:#000}}
+</style></head><body>
+<header>Retail Visibility Audit</header>
+<main>
+<section id="s-form" class="on"><div id="form"></div>
+<button class="btn" onclick="save()">Save shop</button>
+<button class="btn alt" onclick="resetForm()">Clear form</button></section>
+
+<section id="s-list"><div class="card"><div class="row">
+<button class="btn" onclick="syncAll()">Sync to Google Sheet</button>
+<button class="btn alt" onclick="pull()">Load all from sheet</button></div>
+<p class="mut" id="syncMsg"></p></div><div id="list"></div></section>
+
+<section id="s-rep"><div class="card"><label class="f">Brand</label><select id="repBrand" onchange="report()"></select>
+<div class="row noprint" style="margin-top:10px">
+<button class="btn alt" onclick="csv()">Download CSV</button>
+<button class="btn alt" onclick="shareRep()">Share</button>
+<button class="btn alt" onclick="window.print()">Print</button></div></div>
+<div id="rep"></div></section>
+
+<section id="s-set"><div class="card">
+<label class="f">Google Apps Script web app URL</label><input id="setUrl" placeholder="https://script.google.com/macros/s/.../exec">
+<label class="f">Auditor name</label><input id="setBy">
+<label class="f">Shops target per TL</label><input id="setTarget" type="number" value="30">
+<label class="f">Brands (comma separated)</label><input id="setBrands">
+<button class="btn" onclick="saveSet()">Save settings</button></div></section>
+</main>
+<nav id="nav"></nav>
+<script>
+const FIELDS=[
+['msb','MSB available','yn'],
+['exp','Experience table available','yn'],['expName','Experience table name','text','exp'],
+['demo','Demo available','yn'],['spec','Spec card available','yn'],
+['year','Deployment year','num'],
+['isb','ISB available','yn'],['isbModel','ISB: model branding','text','isb'],
+['osb','OSB available','yn'],['osbModel','OSB: model branding','text','osb'],
+['back','Backwall available','yn'],['lamp','Lampcloth size','text'],
+['_','Out shop POSM','h'],
+['poster','Poster','qty'],['litSt','Lit standee','qty'],['nonLitSt','Non lit standee','qty'],['tvSt','TV standee','qty'],['flexSt','Flex standee','qty'],
+['_','In shop POSM','h'],
+['rack','Shelf rack','qty'],['litAip','Lit AIP','qty'],['nonLitAip','Non lit AIP','qty'],['wobbler','Wobbler','qty'],['dangler','Dangler','qty'],['clip','Clip on','qty']];
+const YN=FIELDS.filter(f=>f[2]=='yn'),QTY=FIELDS.filter(f=>f[2]=='qty');
+const L=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const W=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let rows=L('rows',[]),set=L('set',{url:'',by:'',target:30,brands:'Vivo,Oppo,Samsung,Realme,Xiaomi,Other'}),cur={};
+const brands=()=>set.brands.split(',').map(s=>s.trim()).filter(Boolean);
+const $=id=>document.getElementById(id);
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+
+function resetForm(keep){const b=keep?cur.brand:brands()[0],t=keep?cur.tl:'',a=keep?cur.area:'';
+ cur={id:uid(),date:new Date().toISOString().slice(0,10),brand:b,tl:t,shop:'',code:'',area:a,by:set.by};
+ FIELDS.forEach(f=>{if(f[2]=='qty')cur[f[0]]=0});drawForm()}
+function drawForm(){
+ const tls=[...new Set(rows.map(r=>r.tl))];
+ let h=`<div class="card"><h3>Shop details</h3>
+ <label class="f">Brand</label><select onchange="cur.brand=this.value">${brands().map(b=>`<option ${b==cur.brand?'selected':''}>${b}</option>`)}</select>
+ <label class="f">TL name</label><input list="tls" value="${cur.tl||''}" oninput="cur.tl=this.value"><datalist id="tls">${tls.map(t=>`<option>${t}</option>`)}</datalist>
+ <label class="f">Shop name</label><input value="${cur.shop||''}" oninput="cur.shop=this.value">
+ <label class="f">Shop code</label><input value="${cur.code||''}" oninput="cur.code=this.value">
+ <label class="f">Area / city</label><input value="${cur.area||''}" oninput="cur.area=this.value"></div><div class="card">`;
+ FIELDS.forEach(([k,t,ty,dep])=>{
+  if(ty=='h')h+=`</div><div class="card"><h3>${t}</h3>`;
+  else if(dep&&cur[dep]!='Yes')return;
+  else if(ty=='yn')h+=`<label class="f">${t}</label><div class="yn"><button class="${cur[k]=='Yes'?'y':''}" onclick="setYN('${k}','Yes')">Yes</button><button class="${cur[k]=='No'?'n':''}" onclick="setYN('${k}','No')">No</button></div>`;
+  else if(ty=='qty')h+=`<div class="qty"><span>${t}</span><div><button onclick="q('${k}',-1)">−</button><b>${cur[k]}</b><button onclick="q('${k}',1)">+</button></div></div>`;
+  else h+=`<label class="f">${t}</label><input ${ty=='num'?'type="number" inputmode="numeric"':''} value="${cur[k]||''}" oninput="cur['${k}']=this.value">`});
+ $('form').innerHTML=h+'</div>'}
+function setYN(k,v){cur[k]=v;if(v=='No'){const m={exp:'expName',isb:'isbModel',osb:'osbModel'}[k];if(m)cur[m]=''}drawForm()}
+function q(k,d){cur[k]=Math.max(0,cur[k]+d);drawForm()}
+function save(){
+ if(!cur.tl||!cur.shop)return alert('Enter TL name and shop name.');
+ const miss=YN.filter(f=>!cur[f[0]]);if(miss.length)return alert('Select Yes or No for: '+miss.map(f=>f[1]).join(', '));
+ cur.synced=false;const i=rows.findIndex(r=>r.id==cur.id);i>=0?rows[i]=cur:rows.push(cur);W('rows',rows);
+ const tl=cur.tl,n=rows.filter(r=>r.tl==tl&&r.brand==cur.brand).length;
+ resetForm(true);window.scrollTo(0,0);toast(`Saved. ${tl}: ${n}/${set.target} shops`);if(set.url)syncAll(true)}
+function toast(m){$('syncMsg').textContent=m}
+
+function drawList(){
+ const by={};rows.forEach(r=>(by[r.tl]=by[r.tl]||[]).push(r));
+ $('list').innerHTML=Object.keys(by).sort().map(tl=>{const a=by[tl],p=Math.min(100,a.length/set.target*100);
+  return `<div class="card"><b>${tl}</b> <span class="mut">${a.length}/${set.target} shops</span><div class="bar"><i style="width:${p}%"></i></div>
+  ${a.map(r=>`<div class="qty"><span>${r.shop} <span class="mut">${r.brand}</span></span><div><span class="tag ${r.synced?'s':''}">${r.synced?'synced':'pending'}</span><button onclick="edit('${r.id}')">✎</button><button onclick="del('${r.id}')">×</button></div></div>`).join('')}</div>`}).join('')||'<p class="mut">No shops saved yet.</p>'}
+function edit(id){cur={...rows.find(r=>r.id==id)};show('form')}
+function del(id){if(confirm('Delete this shop from this phone? (Sheet row stays.)')){rows=rows.filter(r=>r.id!=id);W('rows',rows);drawList()}}
+async function syncAll(quiet){
+ if(!set.url)return alert('Add the Apps Script URL in Settings.');
+ const p=rows.filter(r=>!r.synced);let n=0;
+ for(const r of p){try{await fetch(set.url,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify(r)});r.synced=true;n++}catch(e){break}}
+ W('rows',rows);drawList();toast(n==p.length?`Synced ${n} shop(s) to Google Sheet.`:`Synced ${n} of ${p.length}. Check internet and retry.`)}
+async function pull(){
+ if(!set.url)return alert('Add the Apps Script URL in Settings.');
+ try{const d=await (await fetch(set.url)).json();let n=0;
+  d.forEach(r=>{QTY.forEach(f=>r[f[0]]=+r[f[0]]||0);r.synced=true;const i=rows.findIndex(x=>x.id==r.id);if(i<0){rows.push(r);n++}else if(rows[i].synced)rows[i]=r});
+  W('rows',rows);drawList();toast(`Loaded ${n} new shop(s) from the sheet.`)}catch(e){toast('Could not load. Check the URL and that access is set to Anyone.')}}
+
+const pct=(a,k)=>a.length?Math.round(a.filter(r=>r[k]=='Yes').length/a.length*100):0;
+function report(){
+ const br=$('repBrand').value,data=rows.filter(r=>r.brand==br),tls=[...new Set(data.map(r=>r.tl))].sort();
+ const line=(n,a)=>`<tr><td>${n}</td><td>${a.length}/${n=='All TLs'?tls.length*set.target:set.target}</td>${YN.map(f=>`<td>${pct(a,f[0])}%</td>`).join('')}${QTY.map(f=>`<td>${a.reduce((s,r)=>s+(+r[f[0]]||0),0)}</td>`).join('')}</tr>`;
+ $('rep').innerHTML=`<div class="card sc"><h3>${br}: TL wise report</h3><table><tr><th>TL</th><th>Shops</th>${YN.map(f=>`<th>${f[1].replace(' available','')} %</th>`).join('')}${QTY.map(f=>`<th>${f[1]}</th>`).join('')}</tr>
+ ${tls.map(t=>line(t,data.filter(r=>r.tl==t))).join('')}${line('All TLs',data)}</table></div>`}
+function csv(){const br=$('repBrand').value;const keys=['id','date','brand','tl','shop','code','area',...FIELDS.filter(f=>f[2]!='h').map(f=>f[0]),'by'];
+ const e=v=>`"${String(v??'').replace(/"/g,'""')}"`;
+ const t=[keys.join(',')].concat(rows.filter(r=>r.brand==br).map(r=>keys.map(k=>e(r[k])).join(','))).join('\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download=`${br}-audit-${new Date().toISOString().slice(0,10)}.csv`;a.click()}
+function shareRep(){const br=$('repBrand').value,d=rows.filter(r=>r.brand==br),tls=[...new Set(d.map(r=>r.tl))].sort();
+ const t=`${br} audit, ${d.length} shops\n`+tls.map(x=>{const a=d.filter(r=>r.tl==x);return `${x}: ${a.length} shops | MSB ${pct(a,'msb')}% | Exp table ${pct(a,'exp')}% | ISB ${pct(a,'isb')}% | OSB ${pct(a,'osb')}% | Backwall ${pct(a,'back')}%`}).join('\n');
+ navigator.share?navigator.share({title:'Audit report',text:t}):navigator.clipboard.writeText(t).then(()=>alert('Summary copied.'))}
+
+function saveSet(){set={url:$('setUrl').value.trim(),by:$('setBy').value.trim(),target:+$('setTarget').value||30,brands:$('setBrands').value||'Vivo'};W('set',set);resetForm();toast('Settings saved.');show('form')}
+const TABS=[['form','Audit'],['list','Shops'],['rep','Report'],['set','Settings']];
+$('nav').innerHTML=TABS.map(t=>`<button id="b-${t[0]}" onclick="show('${t[0]}')">${t[1]}</button>`).join('');
+function show(id){TABS.forEach(t=>{$('s-'+t[0]).classList.toggle('on',t[0]==id);$('b-'+t[0]).classList.toggle('on',t[0]==id)});
+ if(id=='form')drawForm();if(id=='list')drawList();
+ if(id=='rep'){$('repBrand').innerHTML=brands().map(b=>`<option>${b}</option>`);report()}
+ if(id=='set'){$('setUrl').value=set.url;$('setBy').value=set.by;$('setTarget').value=set.target;$('setBrands').value=set.brands}}
+resetForm();show('form');
+</script></body></html>
